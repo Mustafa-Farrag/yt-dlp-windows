@@ -1,0 +1,55 @@
+<Window
+    x:Class="YtDlpStudio.App.MainWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:tb="using:H.NotifyIcon"
+    Title="YtDlpStudio">
+
+    <Grid x:Name="RootGrid">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <tb:TaskbarIcon
+            x:Name="TrayIcon"
+            ToolTipText="YtDlpStudio"
+            IconSource="Assets/AppIcon.ico"
+            LeftClickCommand="{x:Bind ShowWindowCommand}">
+            <tb:TaskbarIcon.ContextFlyout>
+                <MenuFlyout>
+                    <MenuFlyoutItem Text="Open YtDlpStudio" Click="TrayOpen_Click" />
+                    <MenuFlyoutItem Text="Pause All Downloads" Click="TrayPauseAll_Click" />
+                    <MenuFlyoutSeparator />
+                    <MenuFlyoutItem Text="Exit" Click="TrayExit_Click" />
+                </MenuFlyout>
+            </tb:TaskbarIcon.ContextFlyout>
+        </tb:TaskbarIcon>
+
+        <InfoBar
+            x:Name="TopInfoBar"
+            Grid.Row="0"
+            IsOpen="False"
+            IsClosable="True"
+            Margin="12,8,12,0">
+            <InfoBar.ActionButton>
+                <Button x:Name="InfoBarActionButton" Content="Inspect" Click="InfoBarAction_Click" Visibility="Collapsed" />
+            </InfoBar.ActionButton>
+        </InfoBar>
+
+        <NavigationView
+            x:Name="NavView"
+            Grid.Row="1"
+            PaneDisplayMode="LeftCompact"
+            IsBackButtonVisible="Collapsed"
+            IsSettingsVisible="True"
+            SelectionChanged="NavView_SelectionChanged">
+            <NavigationView.MenuItems>
+                <NavigationViewItem Content="Download" Tag="home" Icon="Download" />
+                <NavigationViewItem Content="Queue &amp; History" Tag="queue" Icon="List" />
+            </NavigationView.MenuItems>
+
+            <Frame x:Name="ContentFrame" Padding="24,16" />
+        </NavigationView>
+    </Grid>
+</Window>

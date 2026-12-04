@@ -1,0 +1,163 @@
+using CommunityToolkit.Mvvm.Input;
+using Microsoft.UI.Windowing;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using WinRT.Interop;
+using YtDlpStudio.App.Services;
+using YtDlpStudio.App.Views;
+using YtDlpStudio.Core.Models;
+using YtDlpStudio.Core.Persistence;
+using YtDlpStudio.Core.Services;
+
+namespace YtDlpStudio.App;
+
+public sealed partial class MainWindow : Window
+{
+    private readonly ISettingsRepository _settingsRepo;
+    private readonly IBinaryLocator _binaryLocator;
+    private readonly DownloadQueueManager _queueManager;
+    private readonly ClipboardMonitorService _clipboardMonitor;
+    private readonly INotificationService _notificationService;
+    private string? _pendingClipboardUrl;
+    private bool _isExiting;
+
+    public IRelayCommand ShowWindowCommand { get; }
+
+    public MainWindow(
+        ISettingsRepository settingsRepo,
+        IBinaryLocator binaryLocator,
+        DownloadQueueManager queueManager,
+        ClipboardMonitorService clipboardMonitor,
+        INotificationService notificationService)
+    {
+        _settingsRepo = settingsRepo;
+        _binaryLocator = binaryLocator;
+        _queueManager = queueManager;
+        _clipboardMonitor = clipboardMonitor;
+        _notificationService = notificationService;
+
+        ShowWindowCommand = new RelayCommand(RestoreFromTray);
+
+        InitializeComponent();
+        SystemBackdrop = new MicaBackdrop();
+        ExtendsContentIntoTitleBar = true;
+
+        var settings = _settingsRepo.Load();
+        ApplyTheme(settings.Theme);
+
+        var hwnd = WindowNative.GetWindowHandle(this);
+        _clipboardMonitor.IsEnabled = settings.ClipboardMonitoring;
+        _clipboardMonitor.Attach(hwnd);
+        _clipboardMonitor.YouTubeUrlDetected += OnClipboardUrlDetected;
+
+        _queueManager.ItemCompleted += (_, item) =>
+        {
+            if (_settingsRepo.Load().ShowNotifications)
+                _notificationService.ShowDownloadCompleted(item.Title, item.OutputFilePath);
+        };
+        _queueManager.ItemFailed += (_, item) =>
+        {
+            if (_settingsRepo.Load().ShowNotifications)
+                _notificationService.ShowDownloadFailed(item.Title, item.ErrorMessage);
+        };
+
+        AppWindow.Closing += OnAppWindowClosing;
+
+        var binaries = _binaryLocator.Locate();
+        if (!binaries.AllRequiredPresent)
+        {
+            TopInfoBar.Severity = InfoBarSeverity.Warning;
+            TopInfoBar.Title = "Missing Dependencies";
+            TopInfoBar.Message = "yt-dlp.exe or ffmpeg.exe was not found. Go to Settings → Dependencies & Updates to download or inspect.";
+            TopInfoBar.IsOpen = true;
+        }
+
+        NavView.SelectedItem = NavView.MenuItems[0];
+    }
+
+    public void ApplyTheme(AppThemeMode mode)
+    {
+        RootGrid.RequestedTheme = mode switch
+        {
+            AppThemeMode.Light => ElementTheme.Light,
+            AppThemeMode.Dark => ElementTheme.Dark,
+            _ => ElementTheme.Default
+        };
+    }
+
+    private void OnAppWindowClosing(AppWindow sender, AppWindowClosingEventArgs args)
+    {
+        if (!_isExiting && _settingsRepo.Load().MinimizeToTray)
+        {
+            args.Cancel = true;
+            AppWindow.Hide();
+        }
+    }
+
+    private void RestoreFromTray()
+    {
+        AppWindow.Show();
+        Activate();
+    }
+
+    private void OnClipboardUrlDetected(object? sender, string url)
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            _pendingClipboardUrl = url;
+            TopInfoBar.Severity = InfoBarSeverity.Informational;
+            TopInfoBar.Title = "YouTube Link Detected";
+            TopInfoBar.Message = url;
+            InfoBarActionButton.Visibility = Visibility.Visible;
+            TopInfoBar.IsOpen = true;
+        });
+    }
+
+    private void InfoBarAction_Click(object sender, RoutedEventArgs e)
+    {
+        if (_pendingClipboardUrl is null) return;
+        TopInfoBar.IsOpen = false;
+        InfoBarActionButton.Visibility = Visibility.Collapsed;
+        NavView.SelectedItem = NavView.MenuItems[0];
+        if (ContentFrame.Content is HomePage home)
+        {
+            home.SetUrlAndInspect(_pendingClipboardUrl);
+        }
+        RestoreFromTray();
+    }
+
+    private void NavView_SelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
+    {
+        if (args.IsSettingsSelected)
+        {
+            ContentFrame.Navigate(typeof(SettingsPage));
+            return;
+        }
+
+        if (args.SelectedItemContainer?.Tag is string tag)
+        {
+            switch (tag)
+            {
+                case "home":
+                    ContentFrame.Navigate(typeof(HomePage));
+                    break;
+                case "queue":
+                    ContentFrame.Navigate(typeof(QueuePage));
+                    break;
+            }
+        }
+    }
+
+    private void TrayOpen_Click(object sender, RoutedEventArgs e) => RestoreFromTray();
+
+    private void TrayPauseAll_Click(object sender, RoutedEventArgs e) => _queueManager.PauseAll();
+
+    private void TrayExit_Click(object sender, RoutedEventArgs e)
+    {
+        _isExiting = true;
+        _clipboardMonitor.Dispose();
+        TrayIcon.Dispose();
+        Close();
+    }
+}

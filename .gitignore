@@ -1,0 +1,22 @@
+## .NET / Visual Studio
+bin/
+obj/
+.vs/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+TestResults/
+*.trx
+*.coverage
+
+## Build & Installer Artifacts
+artifacts/
+*.exe
+!installer/*.exe
+
+## Local user data
+*.db
+*.db-shm
+*.db-wal
+logs/
