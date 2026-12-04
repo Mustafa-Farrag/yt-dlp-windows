@@ -9,6 +9,7 @@ namespace YtDlpStudio.App;
 
 public partial class App : Application
 {
+    private static Mutex? _instanceMutex;
     private Window? _window;
 
     public IServiceProvider Services { get; }
@@ -61,6 +62,7 @@ public partial class App : Application
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
+        _instanceMutex ??= new Mutex(true, "YtDlpStudio_SingleInstance_Mutex");
         Services.GetRequiredService<INotificationService>().Initialize();
 
         _window = Services.GetRequiredService<MainWindow>();

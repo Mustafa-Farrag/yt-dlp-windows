@@ -66,12 +66,34 @@ public partial class HomeViewModel : ObservableObject
     public ObservableCollection<FormatStream> VideoStreams { get; } = [];
     public ObservableCollection<FormatStream> AudioStreams { get; } = [];
 
+    private static readonly IReadOnlyList<QualityPreset> VideoPresets =
+        [QualityPreset.Best, QualityPreset.P2160, QualityPreset.P1440, QualityPreset.P1080, QualityPreset.P720, QualityPreset.P480, QualityPreset.P360];
+
+    private static readonly IReadOnlyList<QualityPreset> AudioPresets =
+        [QualityPreset.AudioBest, QualityPreset.Audio320K, QualityPreset.Audio192K, QualityPreset.Audio128K];
+
+    private static readonly IReadOnlyList<ContainerFormat> VideoContainers =
+        [ContainerFormat.Auto, ContainerFormat.Mp4, ContainerFormat.Mkv, ContainerFormat.WebM];
+
+    private static readonly IReadOnlyList<ContainerFormat> AudioContainers =
+        [ContainerFormat.Auto, ContainerFormat.Mp3, ContainerFormat.M4a, ContainerFormat.Opus, ContainerFormat.Flac, ContainerFormat.Wav];
+
+    [ObservableProperty]
+    private IReadOnlyList<QualityPreset> _filteredPresets = VideoPresets;
+
+    [ObservableProperty]
+    private IReadOnlyList<ContainerFormat> _filteredContainers = VideoContainers;
+
     public IReadOnlyList<DownloadMode> Modes { get; } = Enum.GetValues<DownloadMode>();
-    public IReadOnlyList<QualityPreset> Presets { get; } = Enum.GetValues<QualityPreset>();
-    public IReadOnlyList<ContainerFormat> Containers { get; } = Enum.GetValues<ContainerFormat>();
+
+    [ObservableProperty]
+    private string _estimatedSizeText = string.Empty;
 
     public event EventHandler<string>? PlaylistRequested;
     public event EventHandler<string>? VideoOrPlaylistPromptRequested;
+
+    /// <summary>Raised after the preset/container lists were swapped so the view can re-assert the selection.</summary>
+    public event EventHandler? OptionsRefreshed;
 
     public HomeViewModel(
         IYtDlpService ytDlpService,
@@ -86,8 +108,99 @@ public partial class HomeViewModel : ObservableObject
         _outputDirectory = settings.DefaultOutputDirectory;
         _filenameTemplate = settings.FilenameTemplate;
         _selectedMode = settings.DefaultMode;
-        _selectedPreset = settings.DefaultPreset;
-        _selectedContainer = settings.DefaultContainer;
+        RefreshModeOptions();
+        _selectedPreset = FilteredPresets.Contains(settings.DefaultPreset) ? settings.DefaultPreset : FilteredPresets.First();
+        _selectedContainer = FilteredContainers.Contains(settings.DefaultContainer) ? settings.DefaultContainer : ContainerFormat.Auto;
+    }
+
+    partial void OnSelectedModeChanged(DownloadMode value)
+    {
+        RefreshModeOptions();
+        UpdateEstimatedSize();
+    }
+
+    partial void OnSelectedPresetChanged(QualityPreset value) => UpdateEstimatedSize();
+    partial void OnUseCustomStreamsChanged(bool value) => UpdateEstimatedSize();
+    partial void OnSelectedVideoStreamChanged(FormatStream? value) => UpdateEstimatedSize();
+    partial void OnSelectedAudioStreamChanged(FormatStream? value) => UpdateEstimatedSize();
+
+    private void RefreshModeOptions()
+    {
+        var presets = SelectedMode == DownloadMode.AudioOnly ? AudioPresets : VideoPresets;
+        var containers = SelectedMode == DownloadMode.AudioOnly ? AudioContainers : VideoContainers;
+
+        // Decide the target selection BEFORE swapping the lists, so nothing the ComboBox
+        // does while its ItemsSource changes can influence the outcome.
+        var preset = presets.Contains(SelectedPreset) ? SelectedPreset : presets[0];
+        var container = containers.Contains(SelectedContainer) ? SelectedContainer : ContainerFormat.Auto;
+
+        FilteredPresets = presets;
+        FilteredContainers = containers;
+        SelectedPreset = preset;
+        SelectedContainer = container;
+
+        // Swapping ItemsSource clears the ComboBox selection. If the VM value did not change
+        // (e.g. Container Auto -> Auto) no PropertyChanged fires, so force a re-push.
+        OnPropertyChanged(nameof(SelectedPreset));
+        OnPropertyChanged(nameof(SelectedContainer));
+        OptionsRefreshed?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void UpdateEstimatedSize()
+    {
+        if (CurrentMedia is null)
+        {
+            EstimatedSizeText = string.Empty;
+            return;
+        }
+
+        long? totalBytes = null;
+        if (UseCustomStreams)
+        {
+            totalBytes = SelectedMode switch
+            {
+                DownloadMode.AudioOnly => SelectedAudioStream?.FileSizeBytes,
+                DownloadMode.VideoOnly => SelectedVideoStream?.FileSizeBytes,
+                _ => (SelectedVideoStream?.FileSizeBytes ?? 0) + (SelectedAudioStream?.FileSizeBytes ?? 0)
+            };
+        }
+        else
+        {
+            int? maxH = SelectedPreset switch
+            {
+                QualityPreset.P2160 => 2160,
+                QualityPreset.P1440 => 1440,
+                QualityPreset.P1080 => 1080,
+                QualityPreset.P720 => 720,
+                QualityPreset.P480 => 480,
+                QualityPreset.P360 => 360,
+                _ => null
+            };
+            var bestVideo = CurrentMedia.VideoStreams
+                .Where(v => !maxH.HasValue || (v.Height ?? 0) <= maxH.Value)
+                .FirstOrDefault();
+            var bestAudio = CurrentMedia.AudioStreams.FirstOrDefault();
+
+            totalBytes = SelectedMode switch
+            {
+                DownloadMode.AudioOnly => bestAudio?.FileSizeBytes,
+                DownloadMode.VideoOnly => bestVideo?.FileSizeBytes,
+                _ => (bestVideo?.FileSizeBytes ?? 0) + (bestAudio?.FileSizeBytes ?? 0)
+            };
+        }
+
+        if (totalBytes is > 0)
+        {
+            string[] units = ["B", "KB", "MB", "GB"];
+            double size = totalBytes.Value;
+            int u = 0;
+            while (size >= 1024 && u < units.Length - 1) { size /= 1024; u++; }
+            EstimatedSizeText = $"Estimated size: ~{size:0.##} {units[u]}";
+        }
+        else
+        {
+            EstimatedSizeText = "Estimated size: unknown";
+        }
     }
 
     [RelayCommand]
@@ -135,6 +248,7 @@ public partial class HomeViewModel : ObservableObject
 
             SelectedVideoStream = VideoStreams.FirstOrDefault();
             SelectedAudioStream = AudioStreams.FirstOrDefault();
+            UpdateEstimatedSize();
         }
         catch (Exception ex)
         {

@@ -4,132 +4,200 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:models="using:YtDlpStudio.Core.Models">
 
-    <ScrollViewer>
-        <StackPanel Spacing="16" MaxWidth="860" HorizontalAlignment="Stretch">
-            <TextBlock Text="New Download" Style="{ThemeResource TitleTextBlockStyle}" />
+    <!-- Horizontal scrolling is disabled so the content is always measured against the real
+         viewport width. The single star column is capped at 900 and left-aligned, so the layout
+         grows/shrinks with the window instead of being centered on an unbounded width. -->
+    <ScrollViewer
+        HorizontalScrollBarVisibility="Disabled"
+        HorizontalScrollMode="Disabled"
+        VerticalScrollBarVisibility="Auto">
+        <Grid Padding="0,0,16,16">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" MaxWidth="900" />
+            </Grid.ColumnDefinitions>
 
-            <!-- URL Input -->
-            <Grid ColumnSpacing="8">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <TextBox
-                    Grid.Column="0"
-                    PlaceholderText="Paste YouTube video or playlist URL..."
-                    Text="{x:Bind ViewModel.UrlInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
-                <Button Grid.Column="1" Content="Paste" Click="Paste_Click" />
+            <VisualStateManager.VisualStateGroups>
+                <VisualStateGroup x:Name="WidthStates">
+                    <VisualState x:Name="Wide">
+                        <VisualState.StateTriggers>
+                            <AdaptiveTrigger MinWindowWidth="760" />
+                        </VisualState.StateTriggers>
+                    </VisualState>
+                    <VisualState x:Name="Narrow">
+                        <VisualState.StateTriggers>
+                            <AdaptiveTrigger MinWindowWidth="0" />
+                        </VisualState.StateTriggers>
+                        <VisualState.Setters>
+                            <Setter Target="ModeGrid.RowSpacing" Value="12" />
+                            <Setter Target="ModeCombo.(Grid.ColumnSpan)" Value="3" />
+                            <Setter Target="PresetCombo.(Grid.Row)" Value="1" />
+                            <Setter Target="PresetCombo.(Grid.Column)" Value="0" />
+                            <Setter Target="PresetCombo.(Grid.ColumnSpan)" Value="3" />
+                            <Setter Target="ContainerCombo.(Grid.Row)" Value="2" />
+                            <Setter Target="ContainerCombo.(Grid.Column)" Value="0" />
+                            <Setter Target="ContainerCombo.(Grid.ColumnSpan)" Value="3" />
+                        </VisualState.Setters>
+                    </VisualState>
+                </VisualStateGroup>
+            </VisualStateManager.VisualStateGroups>
+
+            <StackPanel Grid.Column="0" Spacing="16">
+                <TextBlock Text="New Download" Style="{ThemeResource TitleTextBlockStyle}" />
+
+                <!-- URL Input -->
+                <Grid ColumnSpacing="8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBox
+                        Grid.Column="0"
+                        MinWidth="0"
+                        PlaceholderText="Paste YouTube video or playlist URL..."
+                        Text="{x:Bind ViewModel.UrlInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                    <Button Grid.Column="1" Content="Paste" Click="Paste_Click" />
+                    <Button
+                        Grid.Column="2"
+                        Content="Inspect"
+                        Style="{ThemeResource AccentButtonStyle}"
+                        Command="{x:Bind ViewModel.InspectCommand}" />
+                </Grid>
+
+                <ProgressBar IsIndeterminate="True" Visibility="{x:Bind ViewModel.IsInspecting, Mode=OneWay}" />
+
+                <InfoBar
+                    Severity="Error"
+                    IsOpen="{x:Bind ViewModel.HasError, Mode=OneWay}"
+                    Message="{x:Bind ViewModel.StatusError, Mode=OneWay}"
+                    Visibility="{x:Bind ViewModel.HasError, Mode=OneWay}" />
+
+                <!-- Media Preview -->
+                <Border
+                    Padding="16"
+                    CornerRadius="8"
+                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1"
+                    Visibility="{x:Bind ViewModel.HasMedia, Mode=OneWay}">
+                    <StackPanel Spacing="4">
+                        <TextBlock Text="{x:Bind ViewModel.CurrentMedia.Title, Mode=OneWay}" Style="{ThemeResource SubtitleTextBlockStyle}" TextWrapping="Wrap" />
+                        <TextBlock Text="{x:Bind ViewModel.CurrentMedia.Channel, Mode=OneWay}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                    </StackPanel>
+                </Border>
+
+                <!-- Mode & Quality: 3 columns when wide, stacked when narrow (see Narrow state) -->
+                <Grid x:Name="ModeGrid" ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <ComboBox
+                        x:Name="ModeCombo"
+                        Grid.Row="0"
+                        Grid.Column="0"
+                        Header="Download Mode"
+                        HorizontalAlignment="Stretch"
+                        ItemsSource="{x:Bind ViewModel.Modes}"
+                        SelectedItem="{x:Bind ViewModel.SelectedMode, Mode=TwoWay}" />
+                    <ComboBox
+                        x:Name="PresetCombo"
+                        Grid.Row="0"
+                        Grid.Column="1"
+                        Header="Quality Preset"
+                        HorizontalAlignment="Stretch"
+                        ItemsSource="{x:Bind ViewModel.FilteredPresets, Mode=OneWay}"
+                        SelectedItem="{x:Bind ViewModel.SelectedPreset, Mode=OneWay}"
+                        SelectionChanged="PresetCombo_SelectionChanged" />
+                    <ComboBox
+                        x:Name="ContainerCombo"
+                        Grid.Row="0"
+                        Grid.Column="2"
+                        Header="Container"
+                        HorizontalAlignment="Stretch"
+                        ItemsSource="{x:Bind ViewModel.FilteredContainers, Mode=OneWay}"
+                        SelectedItem="{x:Bind ViewModel.SelectedContainer, Mode=OneWay}"
+                        SelectionChanged="ContainerCombo_SelectionChanged" />
+                </Grid>
+
+                <TextBlock
+                    Text="{x:Bind ViewModel.EstimatedSizeText, Mode=OneWay}"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    FontSize="12" />
+
+                <!-- Advanced Format Picker -->
+                <Expander
+                    Header="Advanced Format Picker (Exact Streams)"
+                    HorizontalAlignment="Stretch"
+                    HorizontalContentAlignment="Stretch">
+                    <StackPanel Spacing="12">
+                        <ToggleSwitch Header="Use exact stream IDs instead of preset" IsOn="{x:Bind ViewModel.UseCustomStreams, Mode=TwoWay}" />
+                        <ComboBox
+                            Header="Video Stream"
+                            HorizontalAlignment="Stretch"
+                            IsEnabled="{x:Bind ViewModel.UseCustomStreams, Mode=OneWay}"
+                            ItemsSource="{x:Bind ViewModel.VideoStreams}"
+                            SelectedItem="{x:Bind ViewModel.SelectedVideoStream, Mode=TwoWay}"
+                            DisplayMemberPath="DisplayLabel" />
+                        <ComboBox
+                            Header="Audio Stream"
+                            HorizontalAlignment="Stretch"
+                            IsEnabled="{x:Bind ViewModel.UseCustomStreams, Mode=OneWay}"
+                            ItemsSource="{x:Bind ViewModel.AudioStreams}"
+                            SelectedItem="{x:Bind ViewModel.SelectedAudioStream, Mode=TwoWay}"
+                            DisplayMemberPath="DisplayLabel" />
+                    </StackPanel>
+                </Expander>
+
+                <!-- Subtitles -->
+                <Expander
+                    Header="Subtitles"
+                    HorizontalAlignment="Stretch"
+                    HorizontalContentAlignment="Stretch">
+                    <StackPanel Spacing="12">
+                        <ToggleSwitch Header="Download subtitles" IsOn="{x:Bind ViewModel.SubtitlesEnabled, Mode=TwoWay}" />
+                        <CheckBox Content="Embed subtitles into video" IsChecked="{x:Bind ViewModel.EmbedSubtitles, Mode=TwoWay}" IsEnabled="{x:Bind ViewModel.SubtitlesEnabled, Mode=OneWay}" />
+                        <TextBox Header="Languages (comma-separated, e.g. en,es)" Text="{x:Bind ViewModel.SubtitleLanguages, Mode=TwoWay}" IsEnabled="{x:Bind ViewModel.SubtitlesEnabled, Mode=OneWay}" />
+                    </StackPanel>
+                </Expander>
+
+                <!-- Output & Filename Template -->
+                <Grid ColumnSpacing="8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBox Grid.Column="0" MinWidth="0" Header="Output Folder" Text="{x:Bind ViewModel.OutputDirectory, Mode=TwoWay}" />
+                    <Button Grid.Column="1" Content="Browse..." VerticalAlignment="Bottom" Click="BrowseFolder_Click" />
+                </Grid>
+
+                <StackPanel Spacing="6">
+                    <TextBox MinWidth="0" Header="Filename Template" Text="{x:Bind ViewModel.FilenameTemplate, Mode=TwoWay}" />
+                    <Grid ColumnSpacing="6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Button Grid.Column="0" Content="+ %(title)s" Command="{x:Bind ViewModel.InsertTemplateTokenCommand}" CommandParameter="%(title)s" />
+                        <Button Grid.Column="1" Content="+ %(uploader)s" Command="{x:Bind ViewModel.InsertTemplateTokenCommand}" CommandParameter="%(uploader)s" />
+                        <Button Grid.Column="2" Content="+ %(playlist_index)s" Command="{x:Bind ViewModel.InsertTemplateTokenCommand}" CommandParameter="%(playlist_index)s" />
+                    </Grid>
+                </StackPanel>
+
                 <Button
-                    Grid.Column="2"
-                    Content="Inspect"
+                    Content="Add to Queue"
                     Style="{ThemeResource AccentButtonStyle}"
-                    Command="{x:Bind ViewModel.InspectCommand}" />
-            </Grid>
-
-            <ProgressBar IsIndeterminate="True" Visibility="{x:Bind ViewModel.IsInspecting, Mode=OneWay}" />
-
-            <InfoBar
-                Severity="Error"
-                IsOpen="{x:Bind ViewModel.HasError, Mode=OneWay}"
-                Message="{x:Bind ViewModel.StatusError, Mode=OneWay}"
-                Visibility="{x:Bind ViewModel.HasError, Mode=OneWay}" />
-
-            <!-- Media Preview -->
-            <Border
-                Padding="16"
-                CornerRadius="8"
-                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                BorderThickness="1"
-                Visibility="{x:Bind ViewModel.HasMedia, Mode=OneWay}">
-                <StackPanel Spacing="4">
-                    <TextBlock Text="{x:Bind ViewModel.CurrentMedia.Title, Mode=OneWay}" Style="{ThemeResource SubtitleTextBlockStyle}" TextWrapping="Wrap" />
-                    <TextBlock Text="{x:Bind ViewModel.CurrentMedia.Channel, Mode=OneWay}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                </StackPanel>
-            </Border>
-
-            <!-- Mode & Quality -->
-            <Grid ColumnSpacing="12">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="*" />
-                </Grid.ColumnDefinitions>
-                <ComboBox
-                    Grid.Column="0"
-                    Header="Download Mode"
-                    HorizontalAlignment="Stretch"
-                    ItemsSource="{x:Bind ViewModel.Modes}"
-                    SelectedItem="{x:Bind ViewModel.SelectedMode, Mode=TwoWay}" />
-                <ComboBox
-                    Grid.Column="1"
-                    Header="Quality Preset"
-                    HorizontalAlignment="Stretch"
-                    ItemsSource="{x:Bind ViewModel.Presets}"
-                    SelectedItem="{x:Bind ViewModel.SelectedPreset, Mode=TwoWay}" />
-                <ComboBox
-                    Grid.Column="2"
-                    Header="Container"
-                    HorizontalAlignment="Stretch"
-                    ItemsSource="{x:Bind ViewModel.Containers}"
-                    SelectedItem="{x:Bind ViewModel.SelectedContainer, Mode=TwoWay}" />
-            </Grid>
-
-            <!-- Advanced Format Picker -->
-            <Expander Header="Advanced Format Picker (Exact Streams)" HorizontalAlignment="Stretch">
-                <StackPanel Spacing="12">
-                    <ToggleSwitch Header="Use exact stream IDs instead of preset" IsOn="{x:Bind ViewModel.UseCustomStreams, Mode=TwoWay}" />
-                    <ComboBox
-                        Header="Video Stream"
-                        HorizontalAlignment="Stretch"
-                        IsEnabled="{x:Bind ViewModel.UseCustomStreams, Mode=OneWay}"
-                        ItemsSource="{x:Bind ViewModel.VideoStreams}"
-                        SelectedItem="{x:Bind ViewModel.SelectedVideoStream, Mode=TwoWay}"
-                        DisplayMemberPath="DisplayLabel" />
-                    <ComboBox
-                        Header="Audio Stream"
-                        HorizontalAlignment="Stretch"
-                        IsEnabled="{x:Bind ViewModel.UseCustomStreams, Mode=OneWay}"
-                        ItemsSource="{x:Bind ViewModel.AudioStreams}"
-                        SelectedItem="{x:Bind ViewModel.SelectedAudioStream, Mode=TwoWay}"
-                        DisplayMemberPath="DisplayLabel" />
-                </StackPanel>
-            </Expander>
-
-            <!-- Subtitles -->
-            <Expander Header="Subtitles" HorizontalAlignment="Stretch">
-                <StackPanel Spacing="12">
-                    <ToggleSwitch Header="Download subtitles" IsOn="{x:Bind ViewModel.SubtitlesEnabled, Mode=TwoWay}" />
-                    <CheckBox Content="Embed subtitles into video" IsChecked="{x:Bind ViewModel.EmbedSubtitles, Mode=TwoWay}" IsEnabled="{x:Bind ViewModel.SubtitlesEnabled, Mode=OneWay}" />
-                    <TextBox Header="Languages (comma-separated, e.g. en,es)" Text="{x:Bind ViewModel.SubtitleLanguages, Mode=TwoWay}" IsEnabled="{x:Bind ViewModel.SubtitlesEnabled, Mode=OneWay}" />
-                </StackPanel>
-            </Expander>
-
-            <!-- Output & Filename Template -->
-            <Grid ColumnSpacing="8">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <TextBox Grid.Column="0" Header="Output Folder" Text="{x:Bind ViewModel.OutputDirectory, Mode=TwoWay}" />
-                <Button Grid.Column="1" Content="Browse..." VerticalAlignment="Bottom" Click="BrowseFolder_Click" />
-            </Grid>
-
-            <StackPanel Spacing="6">
-                <TextBox Header="Filename Template" Text="{x:Bind ViewModel.FilenameTemplate, Mode=TwoWay}" />
-                <StackPanel Orientation="Horizontal" Spacing="6">
-                    <Button Content="+ %(title)s" Command="{x:Bind ViewModel.InsertTemplateTokenCommand}" CommandParameter="%(title)s" />
-                    <Button Content="+ %(uploader)s" Command="{x:Bind ViewModel.InsertTemplateTokenCommand}" CommandParameter="%(uploader)s" />
-                    <Button Content="+ %(playlist_index)s" Command="{x:Bind ViewModel.InsertTemplateTokenCommand}" CommandParameter="%(playlist_index)s" />
-                </StackPanel>
+                    HorizontalAlignment="Right"
+                    Command="{x:Bind ViewModel.AddToQueueCommand}" />
             </StackPanel>
-
-            <Button
-                Content="Add to Queue"
-                Style="{ThemeResource AccentButtonStyle}"
-                HorizontalAlignment="Right"
-                Command="{x:Bind ViewModel.AddToQueueCommand}" />
-        </StackPanel>
+        </Grid>
     </ScrollViewer>
 </Page>

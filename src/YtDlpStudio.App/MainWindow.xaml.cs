@@ -23,6 +23,7 @@ public sealed partial class MainWindow : Window
     private bool _isExiting;
 
     public IRelayCommand ShowWindowCommand { get; }
+    public IRelayCommand ExitCommand { get; }
 
     public MainWindow(
         ISettingsRepository settingsRepo,
@@ -38,10 +39,12 @@ public sealed partial class MainWindow : Window
         _notificationService = notificationService;
 
         ShowWindowCommand = new RelayCommand(RestoreFromTray);
+        ExitCommand = new RelayCommand(ExitApplication);
 
         InitializeComponent();
         SystemBackdrop = new MicaBackdrop();
         ExtendsContentIntoTitleBar = true;
+        SetTitleBar(AppTitleBar);
 
         var settings = _settingsRepo.Load();
         ApplyTheme(settings.Theme);
@@ -153,11 +156,13 @@ public sealed partial class MainWindow : Window
 
     private void TrayPauseAll_Click(object sender, RoutedEventArgs e) => _queueManager.PauseAll();
 
-    private void TrayExit_Click(object sender, RoutedEventArgs e)
+    private void ExitApplication()
     {
         _isExiting = true;
         _clipboardMonitor.Dispose();
         TrayIcon.Dispose();
         Close();
+        Application.Current.Exit();
+        Environment.Exit(0);
     }
 }

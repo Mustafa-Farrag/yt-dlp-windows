@@ -4,8 +4,15 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:services="using:YtDlpStudio.Core.Services">
 
-    <ScrollViewer>
-        <StackPanel Spacing="16" MaxWidth="760">
+    <ScrollViewer
+        HorizontalScrollBarVisibility="Disabled"
+        HorizontalScrollMode="Disabled"
+        VerticalScrollBarVisibility="Auto">
+        <Grid Padding="0,0,16,16">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" MaxWidth="760" />
+        </Grid.ColumnDefinitions>
+        <StackPanel Grid.Column="0" Spacing="16">
             <TextBlock Text="Settings" Style="{ThemeResource TitleTextBlockStyle}" />
 
             <TextBox Header="Default Output Folder" Text="{x:Bind ViewModel.DefaultOutputDirectory, Mode=TwoWay}" />
@@ -51,5 +58,6 @@
                 </ListView.ItemTemplate>
             </ListView>
         </StackPanel>
+        </Grid>
     </ScrollViewer>
 </Page>

@@ -21,6 +21,32 @@ public sealed partial class HomePage : Page
 
         ViewModel.VideoOrPlaylistPromptRequested += OnVideoOrPlaylistPromptRequested;
         ViewModel.PlaylistRequested += OnPlaylistRequested;
+        ViewModel.OptionsRefreshed += OnOptionsRefreshed;
+    }
+
+    // The ComboBoxes are bound OneWay: the VM is the source of truth. A null SelectedItem is what
+    // the control reports while its ItemsSource is being swapped, so it must never reach the VM.
+    private void PresetCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (PresetCombo.SelectedItem is QualityPreset preset)
+            ViewModel.SelectedPreset = preset;
+    }
+
+    private void ContainerCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (ContainerCombo.SelectedItem is ContainerFormat container)
+            ViewModel.SelectedContainer = container;
+    }
+
+    private void OnOptionsRefreshed(object? sender, EventArgs e)
+    {
+        // Defer until the ComboBoxes finished processing their new ItemsSource, and we are
+        // no longer inside the Mode ComboBox's own SelectionChanged callback.
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            PresetCombo.SelectedItem = ViewModel.SelectedPreset;
+            ContainerCombo.SelectedItem = ViewModel.SelectedContainer;
+        });
     }
 
     public void SetUrlAndInspect(string url)

@@ -10,46 +10,106 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <Grid Grid.Row="0">
-            <TextBlock Text="Queue &amp; History" Style="{ThemeResource TitleTextBlockStyle}" />
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+        <!-- Header: title takes the remaining space, buttons keep their size (no more overlap) -->
+        <Grid Grid.Row="0" ColumnSpacing="12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock
+                Grid.Column="0"
+                Text="Queue &amp; History"
+                Style="{ThemeResource TitleTextBlockStyle}"
+                TextTrimming="CharacterEllipsis"
+                VerticalAlignment="Center" />
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
                 <Button Content="Pause All" Command="{x:Bind ViewModel.PauseAllCommand}" />
                 <Button Content="Clear Completed" Command="{x:Bind ViewModel.ClearCompletedCommand}" />
             </StackPanel>
         </Grid>
 
         <ListView Grid.Row="1" ItemsSource="{x:Bind ViewModel.Items}" SelectionMode="None">
+            <ListView.ItemContainerStyle>
+                <Style TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">
+                    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                </Style>
+            </ListView.ItemContainerStyle>
+
             <ListView.ItemTemplate>
                 <DataTemplate x:DataType="models:DownloadItem">
                     <Border
                         Margin="0,4"
                         Padding="12"
+                        HorizontalAlignment="Stretch"
                         CornerRadius="8"
                         Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                         BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                         BorderThickness="1">
+
+                        <VisualStateManager.VisualStateGroups>
+                            <VisualStateGroup x:Name="WidthStates">
+                                <VisualState x:Name="Wide">
+                                    <VisualState.StateTriggers>
+                                        <AdaptiveTrigger MinWindowWidth="900" />
+                                    </VisualState.StateTriggers>
+                                </VisualState>
+                                <VisualState x:Name="Narrow">
+                                    <VisualState.StateTriggers>
+                                        <AdaptiveTrigger MinWindowWidth="0" />
+                                    </VisualState.StateTriggers>
+                                    <VisualState.Setters>
+                                        <!-- Move the action buttons under the speed/ETA line -->
+                                        <Setter Target="StatsGrid.RowSpacing" Value="8" />
+                                        <Setter Target="ActionsPanel.(Grid.Row)" Value="1" />
+                                        <Setter Target="ActionsPanel.(Grid.Column)" Value="0" />
+                                        <Setter Target="ActionsPanel.(Grid.ColumnSpan)" Value="2" />
+                                        <Setter Target="ActionsPanel.HorizontalAlignment" Value="Left" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                            </VisualStateGroup>
+                        </VisualStateManager.VisualStateGroups>
+
                         <Grid RowSpacing="6">
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
                             </Grid.RowDefinitions>
 
-                            <Grid Grid.Row="0">
-                                <TextBlock Text="{x:Bind Title, Mode=OneWay}" Style="{ThemeResource BodyStrongTextBlockStyle}" TextTrimming="CharacterEllipsis" />
-                                <TextBlock HorizontalAlignment="Right" Text="{x:Bind Status, Mode=OneWay}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            <Grid Grid.Row="0" ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="{x:Bind Title, Mode=OneWay}" Style="{ThemeResource BodyStrongTextBlockStyle}" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Grid.Column="1" Text="{x:Bind Status, Mode=OneWay}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                             </Grid>
 
                             <ProgressBar Grid.Row="1" Value="{x:Bind ProgressPercent, Mode=OneWay}" Maximum="100" />
 
-                            <Grid Grid.Row="2">
-                                <StackPanel Orientation="Horizontal" Spacing="12">
+                            <Grid x:Name="StatsGrid" Grid.Row="2" ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+
+                                <StackPanel Grid.Row="0" Grid.Column="0" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
                                     <TextBlock Text="{x:Bind SpeedText, Mode=OneWay}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                     <TextBlock Text="{x:Bind EtaText, Mode=OneWay}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                    <TextBlock Text="{x:Bind ErrorMessage, Mode=OneWay}" Foreground="{ThemeResource SystemFillColorCriticalBrush}" />
                                 </StackPanel>
 
-                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="6">
+                                <StackPanel
+                                    x:Name="ActionsPanel"
+                                    Grid.Row="0"
+                                    Grid.Column="1"
+                                    Orientation="Horizontal"
+                                    HorizontalAlignment="Right"
+                                    Spacing="6">
                                     <Button Content="Pause" Visibility="{x:Bind CanPause, Mode=OneWay}" Click="Pause_Click" Tag="{x:Bind}" />
                                     <Button Content="Resume" Visibility="{x:Bind CanResume, Mode=OneWay}" Click="Resume_Click" Tag="{x:Bind}" />
                                     <Button Content="Retry" Visibility="{x:Bind CanRetry, Mode=OneWay}" Click="Retry_Click" Tag="{x:Bind}" />
@@ -58,6 +118,19 @@
                                     <Button Content="Remove" Click="Remove_Click" Tag="{x:Bind}" />
                                 </StackPanel>
                             </Grid>
+
+                            <Expander
+                                Grid.Row="3"
+                                Header="Error Details"
+                                HorizontalAlignment="Stretch"
+                                HorizontalContentAlignment="Stretch"
+                                Visibility="{x:Bind HasError, Mode=OneWay}">
+                                <TextBlock
+                                    Text="{x:Bind ErrorMessage, Mode=OneWay}"
+                                    Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                                    TextWrapping="Wrap"
+                                    IsTextSelectionEnabled="True" />
+                            </Expander>
                         </Grid>
                     </Border>
                 </DataTemplate>

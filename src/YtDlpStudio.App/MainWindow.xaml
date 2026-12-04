@@ -7,9 +7,17 @@
 
     <Grid x:Name="RootGrid">
         <Grid.RowDefinitions>
+            <RowDefinition Height="32" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
+
+        <Grid x:Name="AppTitleBar" Grid.Row="0" Padding="16,0,0,0">
+            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <Image Source="Assets/AppIcon.ico" Width="16" Height="16" />
+                <TextBlock Text="YtDlpStudio" Style="{ThemeResource CaptionTextBlockStyle}" VerticalAlignment="Center" />
+            </StackPanel>
+        </Grid>
 
         <tb:TaskbarIcon
             x:Name="TrayIcon"
@@ -21,14 +29,14 @@
                     <MenuFlyoutItem Text="Open YtDlpStudio" Click="TrayOpen_Click" />
                     <MenuFlyoutItem Text="Pause All Downloads" Click="TrayPauseAll_Click" />
                     <MenuFlyoutSeparator />
-                    <MenuFlyoutItem Text="Exit" Click="TrayExit_Click" />
+                    <MenuFlyoutItem Text="Exit" Command="{x:Bind ExitCommand}" />
                 </MenuFlyout>
             </tb:TaskbarIcon.ContextFlyout>
         </tb:TaskbarIcon>
 
         <InfoBar
             x:Name="TopInfoBar"
-            Grid.Row="0"
+            Grid.Row="1"
             IsOpen="False"
             IsClosable="True"
             Margin="12,8,12,0">
@@ -39,7 +47,7 @@
 
         <NavigationView
             x:Name="NavView"
-            Grid.Row="1"
+            Grid.Row="2"
             PaneDisplayMode="LeftCompact"
             IsBackButtonVisible="Collapsed"
             IsSettingsVisible="True"
@@ -49,7 +57,13 @@
                 <NavigationViewItem Content="Queue &amp; History" Tag="queue" Icon="List" />
             </NavigationView.MenuItems>
 
-            <Frame x:Name="ContentFrame" Padding="24,16" />
+            <Frame
+                x:Name="ContentFrame"
+                Padding="24,16"
+                HorizontalAlignment="Stretch"
+                VerticalAlignment="Stretch"
+                HorizontalContentAlignment="Stretch"
+                VerticalContentAlignment="Stretch" />
         </NavigationView>
     </Grid>
 </Window>

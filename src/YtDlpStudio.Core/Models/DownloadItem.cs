@@ -52,7 +52,10 @@ public partial class DownloadItem : ObservableObject
     private string? _outputFilePath;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasError))]
     private string? _errorMessage;
+
+    public bool HasError => !string.IsNullOrEmpty(ErrorMessage);
 
     public DateTimeOffset CreatedAt { get; init; } = DateTimeOffset.UtcNow;
 
