@@ -26,3 +26,11 @@ This runs Core unit tests, publishes the unpackaged self-contained WinUI 3 app, 
 ```powershell
 dotnet test tests\YtDlpStudio.Core.Tests\YtDlpStudio.Core.Tests.csproj -c Release
 ```
+
+## Powered By
+- [yt-dlp](https://github.com/yt-dlp/yt-dlp) — Core media extraction and downloading engine.
+- [FFmpeg](https://ffmpeg.org/) — Audio/video muxing, remuxing, and audio extraction.
+- [Deno](https://deno.com/) — JavaScript runtime used by `yt-dlp` for YouTube player challenge extraction.
+
+## License
+This project is licensed under the [MIT License](LICENSE).
