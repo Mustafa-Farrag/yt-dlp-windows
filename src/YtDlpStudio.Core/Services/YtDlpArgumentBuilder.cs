@@ -4,8 +4,23 @@ namespace YtDlpStudio.Core.Services;
 
 public static class YtDlpArgumentBuilder
 {
-    public const string ProgressTemplate =
-        "download:%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s";
+    // Line protocol between yt-dlp and YtDlpProgressParser (verified against yt-dlp 2026.11.23):
+    //  * the leading "download:" / "postprocess:" in a --progress-template is a type selector that yt-dlp
+    //    consumes and does NOT print, so every line needs its own marker;
+    //  * "postprocess:" lines go to STDERR, "download:" and --print lines to STDOUT;
+    //  * --print implies --quiet, which disables progress unless --progress is passed;
+    //  * under quiet the "[Merger]" / "[ExtractAudio]" console lines are never emitted.
+    public const string DownloadMarker = "YTDS-DL";
+    public const string PostProcessMarker = "YTDS-PP";
+    public const string PathMarker = "YTDS-PATH";
+
+    public const string DownloadProgressTemplate =
+        "download:" + DownloadMarker + "|%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s";
+
+    public const string PostProcessProgressTemplate =
+        "postprocess:" + PostProcessMarker + "|%(progress.postprocessor)s|%(progress.status)s";
+
+    public const string FinalPathPrintTemplate = "after_move:" + PathMarker + "|%(filepath)s";
 
     public static IReadOnlyList<string> BuildDownloadArguments(DownloadItem item, ResolvedBinaries binaries)
     {
@@ -24,12 +39,15 @@ public static class YtDlpArgumentBuilder
         }
 
         args.Add("--newline");
+        args.Add("--progress");
         args.Add("--continue");
         args.Add("--no-playlist");
         args.Add("--progress-template");
-        args.Add(ProgressTemplate);
+        args.Add(DownloadProgressTemplate);
+        args.Add("--progress-template");
+        args.Add(PostProcessProgressTemplate);
         args.Add("--print");
-        args.Add("after_move:filepath");
+        args.Add(FinalPathPrintTemplate);
 
         ApplyFormatArguments(item, args);
         ApplySubtitleArguments(item, args);

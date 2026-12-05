@@ -18,14 +18,7 @@ public sealed class YtDlpService(IBinaryLocator binaryLocator) : IYtDlpService
         if (binaries.YtDlpPath is null)
             throw new FileNotFoundException("yt-dlp.exe was not found in %LocalAppData%\\YtDlpStudio\\bin or the application bin folder.");
 
-        var psi = new ProcessStartInfo
-        {
-            FileName = binaries.YtDlpPath,
-            CreateNoWindow = true,
-            UseShellExecute = false,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true
-        };
+        var psi = YtDlpProcessFactory.CreateStartInfo(binaries.YtDlpPath);
 
         if (!string.IsNullOrEmpty(binaries.DenoPath))
         {
@@ -65,7 +58,11 @@ public sealed class YtDlpService(IBinaryLocator binaryLocator) : IYtDlpService
         var stderr = await stderrTask;
 
         if (process.ExitCode != 0 || string.IsNullOrWhiteSpace(stdout))
-            throw new InvalidOperationException($"yt-dlp metadata inspection failed (exit {process.ExitCode}): {stderr.Trim()}");
+        {
+            var stderrLines = stderr.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            throw new InvalidOperationException(
+                $"yt-dlp metadata inspection failed (exit {process.ExitCode}): {ExtractErrorMessage(stderrLines, process.ExitCode)}");
+        }
 
         return ParseMetadataJson(stdout, url);
     }
@@ -78,14 +75,7 @@ public sealed class YtDlpService(IBinaryLocator binaryLocator) : IYtDlpService
 
         Directory.CreateDirectory(item.OutputDirectory);
 
-        var psi = new ProcessStartInfo
-        {
-            FileName = binaries.YtDlpPath,
-            CreateNoWindow = true,
-            UseShellExecute = false,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true
-        };
+        var psi = YtDlpProcessFactory.CreateStartInfo(binaries.YtDlpPath);
 
         foreach (var arg in YtDlpArgumentBuilder.BuildDownloadArguments(item, binaries))
         {
@@ -95,30 +85,19 @@ public sealed class YtDlpService(IBinaryLocator binaryLocator) : IYtDlpService
         using var process = new Process { StartInfo = psi };
         process.Start();
 
-        string? finalFilePath = null;
-        var stderrLines = new List<string>();
+        var collector = new YtDlpOutputCollector(progress);
 
         var readOut = Task.Run(async () =>
         {
             while (await process.StandardOutput.ReadLineAsync(ct) is { } line)
-            {
-                var update = YtDlpProgressParser.ParseLine(line);
-                if (update is not null)
-                {
-                    if (update.FinalFilePath is not null)
-                        finalFilePath = update.FinalFilePath;
-                    progress.Report(update);
-                }
-            }
+                collector.HandleStdout(line);
         }, ct);
 
+        // Post-processing progress (YTDS-PP) is written to stderr by yt-dlp, so stderr is parsed too.
         var readErr = Task.Run(async () =>
         {
             while (await process.StandardError.ReadLineAsync(ct) is { } line)
-            {
-                if (!string.IsNullOrWhiteSpace(line))
-                    stderrLines.Add(line);
-            }
+                collector.HandleStderr(line);
         }, ct);
 
         try
@@ -132,12 +111,31 @@ public sealed class YtDlpService(IBinaryLocator binaryLocator) : IYtDlpService
         }
 
         if (process.ExitCode != 0)
-        {
-            var err = stderrLines.LastOrDefault() ?? $"yt-dlp exited with code {process.ExitCode}.";
-            throw new InvalidOperationException(err);
-        }
+            throw new InvalidOperationException(ExtractErrorMessage(collector.StderrLines, process.ExitCode));
 
-        return finalFilePath;
+        return collector.FinalFilePath;
+    }
+
+    /// <summary>
+    /// Picks the most useful message from yt-dlp's stderr: the last "ERROR:" line (stripped of the prefix),
+    /// otherwise the last non-warning line, otherwise a generic exit-code message.
+    /// </summary>
+    public static string ExtractErrorMessage(IReadOnlyList<string> stderrLines, int exitCode)
+    {
+        var fallback = $"yt-dlp exited with code {exitCode}.";
+
+        var picked = stderrLines.LastOrDefault(l => l.TrimStart().StartsWith("ERROR:", StringComparison.OrdinalIgnoreCase))
+                     ?? stderrLines.LastOrDefault(l =>
+                         !string.IsNullOrWhiteSpace(l) &&
+                         !l.TrimStart().StartsWith("WARNING:", StringComparison.OrdinalIgnoreCase));
+
+        if (picked is null) return fallback;
+
+        picked = picked.Trim();
+        if (picked.StartsWith("ERROR:", StringComparison.OrdinalIgnoreCase))
+            picked = picked["ERROR:".Length..].Trim();
+
+        return picked.Length == 0 ? fallback : picked;
     }
 
     private static void TryKillTree(Process process)
@@ -158,17 +156,14 @@ public sealed class YtDlpService(IBinaryLocator binaryLocator) : IYtDlpService
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
 
-        string id = root.TryGetProperty("id", out var idEl) ? idEl.GetString() ?? "" : "";
-        string title = root.TryGetProperty("title", out var tEl) ? tEl.GetString() ?? "Untitled" : "Untitled";
-        string webpageUrl = root.TryGetProperty("webpage_url", out var wEl) ? wEl.GetString() ?? fallbackUrl : fallbackUrl;
-        string? channel = root.TryGetProperty("channel", out var cEl) ? cEl.GetString()
-            : root.TryGetProperty("uploader", out var uEl) ? uEl.GetString() : null;
-        string? thumb = root.TryGetProperty("thumbnail", out var thEl) ? thEl.GetString() : null;
-        double? durationSec = root.TryGetProperty("duration", out var dEl) && dEl.ValueKind == JsonValueKind.Number
-            ? dEl.GetDouble() : null;
+        string id = GetString(root, "id") ?? "";
+        string title = GetString(root, "title") ?? "Untitled";
+        string webpageUrl = GetString(root, "webpage_url") ?? fallbackUrl;
+        string? channel = GetString(root, "channel") ?? GetString(root, "uploader");
+        string? thumb = GetString(root, "thumbnail");
+        double? durationSec = GetDouble(root, "duration");
 
-        bool isPlaylist = root.TryGetProperty("_type", out var typeEl) &&
-                          string.Equals(typeEl.GetString(), "playlist", StringComparison.OrdinalIgnoreCase);
+        bool isPlaylist = string.Equals(GetString(root, "_type"), "playlist", StringComparison.OrdinalIgnoreCase);
 
         var videoStreams = new List<FormatStream>();
         var audioStreams = new List<FormatStream>();
@@ -177,23 +172,21 @@ public sealed class YtDlpService(IBinaryLocator binaryLocator) : IYtDlpService
         {
             foreach (var f in formatsEl.EnumerateArray())
             {
+                if (f.ValueKind != JsonValueKind.Object) continue;
+
                 var stream = new FormatStream
                 {
-                    FormatId = f.TryGetProperty("format_id", out var fid) ? fid.GetString() ?? "" : "",
-                    Ext = f.TryGetProperty("ext", out var ext) ? ext.GetString() ?? "" : "",
-                    VideoCodec = f.TryGetProperty("vcodec", out var vc) ? vc.GetString() : null,
-                    AudioCodec = f.TryGetProperty("acodec", out var ac) ? ac.GetString() : null,
-                    Width = f.TryGetProperty("width", out var w) && w.ValueKind == JsonValueKind.Number ? w.GetInt32() : null,
-                    Height = f.TryGetProperty("height", out var h) && h.ValueKind == JsonValueKind.Number ? h.GetInt32() : null,
-                    Fps = f.TryGetProperty("fps", out var fps) && fps.ValueKind == JsonValueKind.Number ? fps.GetDouble() : null,
-                    TotalBitrateKbps = f.TryGetProperty("tbr", out var tbr) && tbr.ValueKind == JsonValueKind.Number ? tbr.GetDouble() : null,
-                    FileSizeBytes = f.TryGetProperty("filesize", out var fs) && fs.ValueKind == JsonValueKind.Number
-                        ? fs.GetInt64()
-                        : f.TryGetProperty("filesize_approx", out var fsa) && fsa.ValueKind == JsonValueKind.Number
-                            ? fsa.GetInt64()
-                            : null,
-                    FormatNote = f.TryGetProperty("format_note", out var fn) ? fn.GetString() : null,
-                    Language = f.TryGetProperty("language", out var lang) ? lang.GetString() : null
+                    FormatId = GetString(f, "format_id") ?? "",
+                    Ext = GetString(f, "ext") ?? "",
+                    VideoCodec = GetString(f, "vcodec"),
+                    AudioCodec = GetString(f, "acodec"),
+                    Width = GetInt(f, "width"),
+                    Height = GetInt(f, "height"),
+                    Fps = GetDouble(f, "fps"),
+                    TotalBitrateKbps = GetDouble(f, "tbr"),
+                    FileSizeBytes = GetLong(f, "filesize") ?? GetLong(f, "filesize_approx"),
+                    FormatNote = GetString(f, "format_note"),
+                    Language = GetString(f, "language")
                 };
 
                 if (string.IsNullOrEmpty(stream.FormatId)) continue;
@@ -209,22 +202,24 @@ public sealed class YtDlpService(IBinaryLocator binaryLocator) : IYtDlpService
             foreach (var e in entriesEl.EnumerateArray())
             {
                 if (e.ValueKind != JsonValueKind.Object) continue;
-                var entryId = e.TryGetProperty("id", out var eid) ? eid.GetString() ?? "" : "";
-                var entryUrl = e.TryGetProperty("url", out var eurl) ? eurl.GetString()
-                    : !string.IsNullOrEmpty(entryId) ? $"https://www.youtube.com/watch?v={entryId}" : "";
+
+                var entryId = GetString(e, "id") ?? "";
+                var entryUrl = GetString(e, "url")
+                               ?? (!string.IsNullOrEmpty(entryId) ? $"https://www.youtube.com/watch?v={entryId}" : "");
                 if (string.IsNullOrEmpty(entryUrl)) continue;
+
+                int index = idx++;
+                var entryDuration = GetDouble(e, "duration");
 
                 entries.Add(new PlaylistEntry
                 {
-                    Index = idx++,
+                    Index = index,
                     Id = entryId,
-                    Title = e.TryGetProperty("title", out var et) ? et.GetString() ?? $"Video {idx}" : $"Video {idx}",
+                    Title = GetString(e, "title") ?? $"Video {index}",
                     Url = entryUrl,
-                    Duration = e.TryGetProperty("duration", out var ed) && ed.ValueKind == JsonValueKind.Number
-                        ? TimeSpan.FromSeconds(ed.GetDouble()) : null,
-                    ThumbnailUrl = e.TryGetProperty("thumbnail", out var eth) ? eth.GetString() : null,
-                    Channel = e.TryGetProperty("channel", out var ec) ? ec.GetString()
-                        : e.TryGetProperty("uploader", out var eu) ? eu.GetString() : null
+                    Duration = entryDuration.HasValue ? TimeSpan.FromSeconds(entryDuration.Value) : null,
+                    ThumbnailUrl = GetString(e, "thumbnail"),
+                    Channel = GetString(e, "channel") ?? GetString(e, "uploader")
                 });
             }
         }
@@ -242,5 +237,29 @@ public sealed class YtDlpService(IBinaryLocator binaryLocator) : IYtDlpService
             AudioStreams = audioStreams.OrderByDescending(a => a.TotalBitrateKbps ?? 0).ToList(),
             PlaylistEntries = entries
         };
+    }
+
+    // --- Tolerant JSON accessors: JSON null / wrong kind => null; floats where ints are expected are truncated. ---
+
+    private static string? GetString(JsonElement el, string name) =>
+        el.TryGetProperty(name, out var p) && p.ValueKind == JsonValueKind.String ? p.GetString() : null;
+
+    private static double? GetDouble(JsonElement el, string name)
+    {
+        if (!el.TryGetProperty(name, out var p) || p.ValueKind != JsonValueKind.Number) return null;
+        return p.TryGetDouble(out var d) && !double.IsNaN(d) && !double.IsInfinity(d) ? d : null;
+    }
+
+    private static long? GetLong(JsonElement el, string name)
+    {
+        if (!el.TryGetProperty(name, out var p) || p.ValueKind != JsonValueKind.Number) return null;
+        if (p.TryGetInt64(out var l)) return l;
+        return p.TryGetDouble(out var d) && !double.IsNaN(d) && !double.IsInfinity(d) ? (long)d : null;
+    }
+
+    private static int? GetInt(JsonElement el, string name)
+    {
+        var l = GetLong(el, name);
+        return l.HasValue ? (int)Math.Clamp(l.Value, int.MinValue, int.MaxValue) : null;
     }
 }
