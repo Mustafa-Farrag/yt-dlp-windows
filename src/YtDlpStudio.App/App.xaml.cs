@@ -42,10 +42,15 @@ public partial class App : Application
         services.AddSingleton(sp =>
         {
             var settings = sp.GetRequiredService<ISettingsRepository>().Load();
-            return new DownloadQueueManager(
+            var queueManager = new DownloadQueueManager(
                 sp.GetRequiredService<IYtDlpService>(),
                 sp.GetRequiredService<IDownloadRepository>(),
                 settings.MaxConcurrentDownloads);
+
+            // Items left Queued by a previous run (closed before they started) never resume on
+            // their own; CanResume only covers Paused. Do this once, right after construction.
+            queueManager.ResumePending();
+            return queueManager;
         });
 
         services.AddSingleton<INotificationService, NotificationService>();

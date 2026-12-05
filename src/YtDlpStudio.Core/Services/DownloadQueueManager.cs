@@ -10,8 +10,17 @@ public sealed class DownloadQueueManager
     private readonly IYtDlpService _ytDlpService;
     private readonly IDownloadRepository _repository;
     private readonly ConcurrentDictionary<Guid, CancellationTokenSource> _activeCts = new();
+
+    // Ids removed via Remove(). A background download task that is still unwinding when the row
+    // is deleted must not be allowed to Upsert the item back into the database afterwards.
+    private readonly ConcurrentDictionary<Guid, byte> _removedIds = new();
+
     private readonly SemaphoreSlim _concurrencyGate;
     private int _maxConcurrent;
+
+    // When MaxConcurrentDownloads is lowered, slots already in use must not be returned to the
+    // semaphore on their next completion; this counts how many returns still need to be "eaten".
+    private int _pendingSlotReduction;
 
     public ObservableCollection<DownloadItem> Items { get; } = [];
 
@@ -39,10 +48,31 @@ public sealed class DownloadQueueManager
             var clamped = Math.Clamp(value, 1, 5);
             var diff = clamped - _maxConcurrent;
             _maxConcurrent = clamped;
+
             if (diff > 0)
             {
                 _concurrencyGate.Release(diff);
             }
+            else if (diff < 0)
+            {
+                // Don't touch the semaphore now (an in-flight download may already hold a slot).
+                // Instead, the next |diff| slot releases are absorbed instead of returned, so the
+                // pool shrinks to the new limit as running downloads finish, without a restart.
+                Interlocked.Add(ref _pendingSlotReduction, -diff);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Resumes items left in the <see cref="DownloadStatus.Queued"/> state by a previous run (e.g. the
+    /// app was closed before they started). Call once after construction, after subscribing to
+    /// <see cref="ItemCompleted"/>/<see cref="ItemFailed"/>, so no completions are missed.
+    /// </summary>
+    public void ResumePending()
+    {
+        foreach (var item in Items.Where(i => i.Status == DownloadStatus.Queued).ToList())
+        {
+            _ = ProcessItemAsync(item);
         }
     }
 
@@ -116,6 +146,9 @@ public sealed class DownloadQueueManager
 
     public void Remove(DownloadItem item)
     {
+        // Must be set before Cancel()/the background task unwinds, so its OperationCanceledException
+        // handler (which still has a reference to this item) knows not to Upsert it back in.
+        _removedIds[item.Id] = 0;
         if (item.IsActive) Cancel(item);
         Items.Remove(item);
         _repository.Delete(item.Id);
@@ -129,6 +162,12 @@ public sealed class DownloadQueueManager
             Items.Remove(item);
         }
         _repository.ClearCompleted();
+    }
+
+    private void UpsertIfNotRemoved(DownloadItem item)
+    {
+        if (!_removedIds.ContainsKey(item.Id))
+            _repository.Upsert(item);
     }
 
     private async Task ProcessItemAsync(DownloadItem item)
@@ -150,7 +189,7 @@ public sealed class DownloadQueueManager
                 return;
 
             item.Status = DownloadStatus.Downloading;
-            _repository.Upsert(item);
+            UpsertIfNotRemoved(item);
 
             var progress = new Progress<DownloadProgressUpdate>(update =>
             {
@@ -182,13 +221,13 @@ public sealed class DownloadQueueManager
             item.EtaText = string.Empty;
             item.Status = DownloadStatus.Completed;
             item.CompletedAt = DateTimeOffset.UtcNow;
-            _repository.Upsert(item);
+            UpsertIfNotRemoved(item);
             ItemCompleted?.Invoke(this, item);
         }
         catch (OperationCanceledException)
         {
-            // Status already set to Paused or Canceled by caller
-            _repository.Upsert(item);
+            // Status already set to Paused/Canceled by the caller, or the item was Remove()d.
+            UpsertIfNotRemoved(item);
         }
         catch (Exception ex)
         {
@@ -196,15 +235,40 @@ public sealed class DownloadQueueManager
             item.ErrorMessage = ex.Message;
             item.SpeedText = string.Empty;
             item.EtaText = string.Empty;
-            _repository.Upsert(item);
+            UpsertIfNotRemoved(item);
             ItemFailed?.Invoke(this, item);
         }
         finally
         {
-            _activeCts.TryRemove(item.Id, out _);
+            // Only remove the CTS if it's still the one THIS run added. A Pause()+Resume() that
+            // happened while this run was already unwinding will have put a new CTS under the same
+            // key; removing unconditionally could rip out the new run's token, after which pausing
+            // or canceling it would silently do nothing.
+            ((ICollection<KeyValuePair<Guid, CancellationTokenSource>>)_activeCts)
+                .Remove(new KeyValuePair<Guid, CancellationTokenSource>(item.Id, cts));
             cts.Dispose();
+
+            _removedIds.TryRemove(item.Id, out _);
+
             if (gateAcquired)
-                _concurrencyGate.Release();
+            {
+                // If concurrency was lowered while this slot was in use, absorb this release
+                // instead of returning it, until the requested reduction has been paid off.
+                bool absorbed = false;
+                while (true)
+                {
+                    var pending = Volatile.Read(ref _pendingSlotReduction);
+                    if (pending <= 0) break;
+                    if (Interlocked.CompareExchange(ref _pendingSlotReduction, pending - 1, pending) == pending)
+                    {
+                        absorbed = true;
+                        break;
+                    }
+                }
+
+                if (!absorbed)
+                    _concurrencyGate.Release();
+            }
         }
     }
 }
