@@ -1,40 +1,89 @@
-# YtDlpStudio
+<div align="center">
 
-A native Windows 10/11 (`x64`) desktop application built with **.NET 10** and **WinUI 3 (Windows App SDK)** for downloading YouTube videos and playlists.
+# ▶️ YtDlpStudio
 
-## Features
-- **Three Download Modes**: Video + Audio (muxed), Audio Only (MP3/M4A/Opus/FLAC/WAV), and Video Only.
-- **Quality Selection**: Smart presets (Best, 4K, 1440p, 1080p, 720p, 480p, 360p) plus an **Advanced Format Picker** for exact video/audio stream IDs.
-- **Playlist Support**: Auto-detects `watch?v=...&list=...` URLs, provides a playlist checklist with range filtering (`1-5, 8`), per-playlist subtitle options, and optional playlist subfolder creation.
-- **Concurrent Queue & Persistence**: Configurable concurrency (`1–5`, adjustable live without restarting), pause/resume (`--continue`), cancel, retry, and SQLite-persisted queue/history in `%LocalAppData%\YtDlpStudio\ytdlpstudio.db`. Items left queued when the app was last closed resume automatically on next launch, and in-flight downloads are cancelled gracefully on exit (with a Job Object as a backstop against orphaned `yt-dlp`/`ffmpeg` processes on a crash).
-- **Subtitles & Templates**: Download/embed subtitles and customize `yt-dlp` output filename templates, including `%(playlist_index)s` for playlist items.
-- **Windows Integration**: Mica backdrop, Light/Dark/System theme, Minimize to System Tray, Windows Toast notifications, Clipboard URL monitoring (time-windowed so the same URL can be re-detected later), optional Start with Windows, and single-instance enforcement.
-- **Responsive Layout**: Home, Queue and Settings pages adapt to window width instead of clipping or overlapping at narrower sizes.
-- **Two Installers**: Inno Setup installers that install to `Program Files\YtDlpStudio` (or any user-chosen folder) — see [Build & Package](#build--package) for the online vs. offline variants.
+**A native Windows desktop app for downloading YouTube videos and playlists.**
 
-## Prerequisites (Building from Source)
-- [.NET 10 SDK](https://dotnet.microsoft.com/) (`10.0.303`+)
-- Windows 10 SDK (`10.0.26100.0`)
-- [Inno Setup 6](https://jrsoftware.org/isinfo.php) (for building the installers)
+Built with **.NET 10** and **WinUI 3**, powered by `yt-dlp`, `FFmpeg`, and `Deno`.
 
-## Build & Package
+![Platform](https://img.shields.io/badge/platform-Windows%2010%20%2F%2011-0078D6?logo=windows&logoColor=white)
+![.NET](https://img.shields.io/badge/.NET-10-512BD4?logo=dotnet&logoColor=white)
+![WinUI 3](https://img.shields.io/badge/WinUI-3-512BD4)
+![Architecture](https://img.shields.io/badge/arch-x64-blue)
+![License](https://img.shields.io/badge/license-MIT-brightgreen)
+
+</div>
+
+---
+
+## ✨ Features
+
+| | |
+|---|---|
+| 🎞️ **Download modes** | Video + Audio (muxed), Audio Only (`MP3` / `M4A` / `Opus` / `FLAC` / `WAV`), or Video Only |
+| 🎚️ **Quality control** | Smart presets (Best → 4K → 1440p → 1080p → 720p → 480p → 360p), plus an **Advanced Format Picker** for exact video/audio stream IDs |
+| 📋 **Playlists** | Auto-detects playlist URLs, a selectable checklist with range filtering (`1-5, 8`), per-playlist subtitle options, and optional subfolder creation |
+| ⏯️ **Queue & persistence** | Configurable concurrency (`1–5`, adjustable live), pause/resume, cancel, retry — all persisted to SQLite. Queued items pick back up automatically after a restart |
+| 📝 **Subtitles & templates** | Download/embed subtitles; customize the `yt-dlp` filename template, including `%(playlist_index)s` for playlists |
+| 🖥️ **Windows-native feel** | Mica backdrop · Light / Dark / System theme · minimize to tray · toast notifications · clipboard URL monitoring · launch at startup |
+| 📐 **Responsive UI** | Home, Queue, and Settings pages adapt cleanly to window width |
+| 🔒 **Robust by default** | Single-instance enforcement, graceful shutdown of in-flight downloads, and a Job Object backstop so `yt-dlp`/`ffmpeg` can never be orphaned by a crash |
+
+---
+
+## 📦 Installation
+
+Two installer variants are built from the same source — pick the one that fits:
+
+| | Online | Offline |
+|---|---|---|
+| **File** | `YtDlpStudio-Setup-Online.exe` | `YtDlpStudio-Setup-Offline.exe` |
+| **Internet required at install?** | ✅ Yes | ❌ No |
+| **Dependencies** | Downloaded fresh during setup | Bundled into the installer |
+| **Best for** | Most users | Offline machines, locked-down networks |
+
+Both install to `Program Files\YtDlpStudio` (or any folder you choose) and create Start Menu / optional desktop shortcuts.
+
+---
+
+## 🛠️ Building from Source
+
+### Prerequisites
+- [.NET 10 SDK](https://dotnet.microsoft.com/) `10.0.303+`
+- Windows 10 SDK `10.0.26100.0`
+- [Inno Setup 6.3+](https://jrsoftware.org/isinfo.php) *(6.3+ required — uses built-in SHA-256 checksum verification)*
+
+### Build & package
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\build-installer.ps1
 ```
-This runs Core unit tests, publishes the unpackaged self-contained WinUI 3 app, and builds two installers from the same `installer\YtDlpStudio.iss`:
 
-- **`artifacts\YtDlpStudio-Setup-Online.exe`** — always built. Downloads `yt-dlp.exe`, `ffmpeg.zip`, and `deno.zip` during install (cached in `%LocalAppData%\YtDlpStudio\cache` and extracted into `<InstallDir>\bin\`). Requires internet access at install time.
-- **`artifacts\YtDlpStudio-Setup-Offline.exe`** — built only if a `dependencies\` folder exists at the repo root containing `yt-dlp.exe`, `ffmpeg.zip`, and `deno.zip` (download these yourself from the [yt-dlp](https://github.com/yt-dlp/yt-dlp/releases/latest), [FFmpeg](https://www.gyan.dev/ffmpeg/builds/), and [Deno](https://github.com/denoland/deno/releases/latest) release pages). The build script extracts them and bakes the resulting binaries directly into the installer, so the result is a single self-contained `.exe` that needs no internet access and no separate folder at install time. If `dependencies\` is missing or incomplete, this installer is skipped with a warning and the online one is still built.
+This single script:
+1. Runs the Core unit test suite
+2. Publishes the self-contained WinUI 3 app
+3. Compiles **`artifacts\YtDlpStudio-Setup-Online.exe`** — downloads `yt-dlp`, `ffmpeg`, and `deno` at install time (always fetches a current `yt-dlp` build, verified against its published `SHA2-256SUMS`, rather than reusing a stale cached one)
+4. If a `dependencies\` folder exists at the repo root containing `yt-dlp.exe`, `ffmpeg.zip`, and `deno.zip` — grab these from the [yt-dlp](https://github.com/yt-dlp/yt-dlp/releases/latest), [FFmpeg](https://www.gyan.dev/ffmpeg/builds/) *(essentials build)*, and [Deno](https://github.com/denoland/deno/releases/latest) release pages — compiles **`artifacts\YtDlpStudio-Setup-Offline.exe`** with those binaries baked directly in. Missing or incomplete `dependencies\`? This step is skipped with a warning, and the online installer is still built.
 
-## Run Unit Tests
+### Run unit tests only
 ```powershell
 dotnet test tests\YtDlpStudio.Core.Tests\YtDlpStudio.Core.Tests.csproj -c Release
 ```
 
-## Powered By
-- [yt-dlp](https://github.com/yt-dlp/yt-dlp) — Core media extraction and downloading engine.
-- [FFmpeg](https://ffmpeg.org/) — Audio/video muxing, remuxing, and audio extraction.
-- [Deno](https://deno.com/) — JavaScript runtime used by `yt-dlp` for YouTube player challenge extraction.
+---
 
-## License
-This project is licensed under the [MIT License](LICENSE).
+## ⚙️ Under the Hood
+
+| Component | Role |
+|---|---|
+| [**yt-dlp**](https://github.com/yt-dlp/yt-dlp) | Core media extraction & downloading engine |
+| [**FFmpeg**](https://ffmpeg.org/) | Audio/video muxing, remuxing, and audio extraction |
+| [**Deno**](https://deno.com/) | JS runtime used by `yt-dlp` for YouTube player-challenge extraction |
+| **SQLite** | Download queue & history persistence, with versioned schema migrations |
+
+---
+
+## 📄 License
+
+Licensed under the [MIT License](LICENSE).
+
+> YtDlpStudio is a GUI wrapper around `yt-dlp`, `FFmpeg`, and `Deno`. It is not affiliated with, endorsed by, or sponsored by YouTube or Google. Use it in accordance with YouTube's Terms of Service and applicable copyright law.
