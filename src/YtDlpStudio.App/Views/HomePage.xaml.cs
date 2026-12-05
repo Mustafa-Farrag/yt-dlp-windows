@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Navigation;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Storage.Pickers;
 using WinRT.Interop;
@@ -14,10 +15,21 @@ public sealed partial class HomePage : Page
 {
     public HomeViewModel ViewModel { get; }
 
+    // Guards against a second ContentDialog.ShowAsync() call while one is already open — e.g. a
+    // double-click on Inspect, or a clipboard-triggered SetUrlAndInspect arriving mid-dialog — which
+    // WinUI throws on. Only the two event-driven entry points below set/clear it; the nested call
+    // from the video-in-playlist prompt into the playlist flow deliberately does not re-check it.
+    private bool _dialogActive;
+
     public HomePage()
     {
         ViewModel = App.Current.Services.GetRequiredService<HomeViewModel>();
         InitializeComponent();
+
+        // Without this, Queue -> Home discards the inspected media, selected streams and options:
+        // Frame.Navigate() creates a brand new Page (and re-resolves a new transient HomeViewModel)
+        // every time unless the page asks to be cached.
+        NavigationCacheMode = NavigationCacheMode.Required;
 
         ViewModel.VideoOrPlaylistPromptRequested += OnVideoOrPlaylistPromptRequested;
         ViewModel.PlaylistRequested += OnPlaylistRequested;
@@ -80,30 +92,50 @@ public sealed partial class HomePage : Page
 
     private async void OnVideoOrPlaylistPromptRequested(object? sender, string url)
     {
-        var dialog = new ContentDialog
+        if (_dialogActive) return;
+        _dialogActive = true;
+        try
         {
-            Title = "Video in Playlist Detected",
-            Content = "This URL points to a video inside a playlist. Would you like to inspect just this video or open the entire playlist checklist?",
-            PrimaryButtonText = "Single Video",
-            SecondaryButtonText = "Entire Playlist",
-            CloseButtonText = "Cancel",
-            XamlRoot = XamlRoot
-        };
+            var dialog = new ContentDialog
+            {
+                Title = "Video in Playlist Detected",
+                Content = "This URL points to a video inside a playlist. Would you like to inspect just this video or open the entire playlist checklist?",
+                PrimaryButtonText = "Single Video",
+                SecondaryButtonText = "Entire Playlist",
+                CloseButtonText = "Cancel",
+                XamlRoot = XamlRoot
+            };
 
-        var result = await dialog.ShowAsync();
-        if (result == ContentDialogResult.Primary)
-        {
-            await ViewModel.InspectSingleVideoAsync(YouTubeUrlClassifier.StripPlaylistFromVideoUrl(url));
+            var result = await dialog.ShowAsync();
+            if (result == ContentDialogResult.Primary)
+            {
+                await ViewModel.InspectSingleVideoAsync(YouTubeUrlClassifier.StripPlaylistFromVideoUrl(url));
+            }
+            else if (result == ContentDialogResult.Secondary)
+            {
+                // Deliberately does not re-check _dialogActive: this is the same logical dialog
+                // flow continuing, not a new, independently-triggered one.
+                await OpenPlaylistDialogAsync(url);
+            }
         }
-        else if (result == ContentDialogResult.Secondary)
+        finally
         {
-            await OpenPlaylistDialogAsync(url);
+            _dialogActive = false;
         }
     }
 
     private async void OnPlaylistRequested(object? sender, string url)
     {
-        await OpenPlaylistDialogAsync(url);
+        if (_dialogActive) return;
+        _dialogActive = true;
+        try
+        {
+            await OpenPlaylistDialogAsync(url);
+        }
+        finally
+        {
+            _dialogActive = false;
+        }
     }
 
     private async Task OpenPlaylistDialogAsync(string url)

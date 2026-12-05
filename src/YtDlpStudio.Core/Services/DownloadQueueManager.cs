@@ -144,6 +144,24 @@ public sealed class DownloadQueueManager
         }
     }
 
+    /// <summary>
+    /// Cancels every in-flight download's token without marking items Canceled, so on the next
+    /// launch <see cref="IDownloadRepository.LoadAll"/> recovers them as Paused instead of losing
+    /// them. Call this from app shutdown, before the process actually exits, as a graceful partner
+    /// to the Job-Object kill-on-close backstop (which only catches a hard crash).
+    /// </summary>
+    public void CancelAllForShutdown()
+    {
+        foreach (var id in _activeCts.Keys.ToList())
+        {
+            if (_activeCts.TryRemove(id, out var cts))
+            {
+                cts.Cancel();
+                cts.Dispose();
+            }
+        }
+    }
+
     public void Remove(DownloadItem item)
     {
         // Must be set before Cancel()/the background task unwinds, so its OperationCanceledException

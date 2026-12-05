@@ -42,7 +42,7 @@
             <TextBlock Text="Dependencies &amp; Updates" Style="{ThemeResource SubtitleTextBlockStyle}" />
             <StackPanel Orientation="Horizontal" Spacing="8">
                 <Button Content="Refresh Status" Command="{x:Bind ViewModel.RefreshDiagnosticsCommand}" />
-                <Button Content="Update yt-dlp" Command="{x:Bind ViewModel.UpdateYtDlpCommand}" IsEnabled="{x:Bind ViewModel.IsUpdatingYtDlp, Mode=OneWay}" />
+                <Button Content="Update yt-dlp" Command="{x:Bind ViewModel.UpdateYtDlpCommand}" IsEnabled="{x:Bind ViewModel.CanUpdateYtDlp, Mode=OneWay}" />
             </StackPanel>
             <TextBlock Text="{x:Bind ViewModel.UpdateStatusMessage, Mode=OneWay}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
 

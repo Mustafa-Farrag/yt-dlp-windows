@@ -70,8 +70,6 @@ public sealed partial class MainWindow : Window
         var binaries = _binaryLocator.Locate();
         if (!binaries.AllRequiredPresent)
         {
-            TopInfoBar.Severity = InfoBarSeverity.Warning;
-            TopInfoBar.Title = "Missing Dependencies";
             TopInfoBar.Message = "yt-dlp.exe or ffmpeg.exe was not found. Go to Settings → Dependencies & Updates to download or inspect.";
             TopInfoBar.IsOpen = true;
         }
@@ -88,6 +86,13 @@ public sealed partial class MainWindow : Window
             _ => ElementTheme.Default
         };
     }
+
+    /// <summary>
+    /// Used for a --minimized launch: Activate() must still run first (that's what fully realizes
+    /// the window's visual tree and the tray icon's click handling), this just hides the window
+    /// right back away afterwards instead of skipping activation.
+    /// </summary>
+    public void HideToTray() => AppWindow.Hide();
 
     private void OnAppWindowClosing(AppWindow sender, AppWindowClosingEventArgs args)
     {
@@ -109,19 +114,15 @@ public sealed partial class MainWindow : Window
         DispatcherQueue.TryEnqueue(() =>
         {
             _pendingClipboardUrl = url;
-            TopInfoBar.Severity = InfoBarSeverity.Informational;
-            TopInfoBar.Title = "YouTube Link Detected";
-            TopInfoBar.Message = url;
-            InfoBarActionButton.Visibility = Visibility.Visible;
-            TopInfoBar.IsOpen = true;
+            ClipboardInfoBar.Message = url;
+            ClipboardInfoBar.IsOpen = true;
         });
     }
 
     private void InfoBarAction_Click(object sender, RoutedEventArgs e)
     {
         if (_pendingClipboardUrl is null) return;
-        TopInfoBar.IsOpen = false;
-        InfoBarActionButton.Visibility = Visibility.Collapsed;
+        ClipboardInfoBar.IsOpen = false;
         NavView.SelectedItem = NavView.MenuItems[0];
         if (ContentFrame.Content is HomePage home)
         {
@@ -159,6 +160,10 @@ public sealed partial class MainWindow : Window
     private void ExitApplication()
     {
         _isExiting = true;
+        // Graceful partner to the Job-Object kill-on-close backstop: cancel in-flight downloads'
+        // tokens now (so they land as Paused on next launch) rather than relying solely on the
+        // process-tree kill that follows Environment.Exit.
+        _queueManager.CancelAllForShutdown();
         _clipboardMonitor.Dispose();
         TrayIcon.Dispose();
         Close();

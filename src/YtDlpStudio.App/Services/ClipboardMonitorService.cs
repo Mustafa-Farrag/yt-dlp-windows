@@ -13,6 +13,8 @@ public sealed partial class ClipboardMonitorService : IDisposable
     private nint _hwnd;
     private bool _enabled;
     private string? _lastSeenUrl;
+    private DateTime _lastSeenAtUtc;
+    private static readonly TimeSpan DedupeWindow = TimeSpan.FromSeconds(1.5);
     private SubclassProc? _subclassProc;
 
     public event EventHandler<string>? YouTubeUrlDetected;
@@ -61,12 +63,21 @@ public sealed partial class ClipboardMonitorService : IDisposable
                 return;
 
             var text = (await data.GetTextAsync())?.Trim();
-            if (string.IsNullOrEmpty(text) || string.Equals(text, _lastSeenUrl, StringComparison.Ordinal))
+            if (string.IsNullOrEmpty(text))
+                return;
+
+            // Dedupe only within a short window: one physical copy fires several clipboard-update
+            // events for the same text, but a copy of the same URL minutes later should re-prompt.
+            var now = DateTime.UtcNow;
+            bool isRecentDuplicate = string.Equals(text, _lastSeenUrl, StringComparison.Ordinal)
+                                      && (now - _lastSeenAtUtc) < DedupeWindow;
+            if (isRecentDuplicate)
                 return;
 
             if (YouTubeUrlClassifier.Classify(text) != UrlKind.Invalid)
             {
                 _lastSeenUrl = text;
+                _lastSeenAtUtc = now;
                 YouTubeUrlDetected?.Invoke(this, text);
             }
         }

@@ -41,7 +41,10 @@ public partial class SettingsViewModel : ObservableObject
     private bool _startWithWindows;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanUpdateYtDlp))]
     private bool _isUpdatingYtDlp;
+
+    public bool CanUpdateYtDlp => !IsUpdatingYtDlp;
 
     [ObservableProperty]
     private string _updateStatusMessage = string.Empty;

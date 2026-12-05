@@ -10,7 +10,7 @@ public interface IYtDlpService
     Task<string?> DownloadAsync(DownloadItem item, IProgress<DownloadProgressUpdate> progress, CancellationToken ct = default);
 }
 
-public sealed class YtDlpService(IBinaryLocator binaryLocator) : IYtDlpService
+public sealed class YtDlpService(IBinaryLocator binaryLocator, JobObjectManager? jobObjectManager = null) : IYtDlpService
 {
     public async Task<MediaMetadata> InspectUrlAsync(string url, bool flatPlaylist, CancellationToken ct = default)
     {
@@ -84,6 +84,7 @@ public sealed class YtDlpService(IBinaryLocator binaryLocator) : IYtDlpService
 
         using var process = new Process { StartInfo = psi };
         process.Start();
+        jobObjectManager?.AssignProcess(process.Handle);
 
         var collector = new YtDlpOutputCollector(progress);
 
