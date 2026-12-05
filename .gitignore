@@ -12,6 +12,7 @@ TestResults/
 
 ## Build & Installer Artifacts
 artifacts/
+dependencies/
 *.exe
 !installer/*.exe
 
