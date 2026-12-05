@@ -33,17 +33,36 @@ public partial class PlaylistPickerViewModel : ObservableObject
     [ObservableProperty]
     private ContainerFormat _selectedContainer = ContainerFormat.Auto;
 
+    [ObservableProperty]
+    private bool _subtitlesEnabled;
+
+    [ObservableProperty]
+    private bool _embedSubtitles = true;
+
+    [ObservableProperty]
+    private string _subtitleLanguages = "en";
+
     public ObservableCollection<SelectablePlaylistEntry> Entries { get; } = [];
     public IReadOnlyList<DownloadMode> Modes { get; } = Enum.GetValues<DownloadMode>();
     public IReadOnlyList<QualityPreset> Presets { get; } = Enum.GetValues<QualityPreset>();
     public IReadOnlyList<ContainerFormat> Containers { get; } = Enum.GetValues<ContainerFormat>();
 
-    public void Load(MediaMetadata playlistMeta, DownloadMode defaultMode, QualityPreset defaultPreset, ContainerFormat defaultContainer)
+    public void Load(
+        MediaMetadata playlistMeta,
+        DownloadMode defaultMode,
+        QualityPreset defaultPreset,
+        ContainerFormat defaultContainer,
+        bool subtitlesEnabled,
+        bool embedSubtitles,
+        string subtitleLanguages)
     {
         PlaylistTitle = playlistMeta.Title;
         SelectedMode = defaultMode;
         SelectedPreset = defaultPreset;
         SelectedContainer = defaultContainer;
+        SubtitlesEnabled = subtitlesEnabled;
+        EmbedSubtitles = embedSubtitles;
+        SubtitleLanguages = subtitleLanguages;
 
         Entries.Clear();
         foreach (var e in playlistMeta.PlaylistEntries)

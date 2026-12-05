@@ -146,7 +146,16 @@ public sealed partial class HomePage : Page
             var ytService = App.Current.Services.GetRequiredService<IYtDlpService>();
             var meta = await ytService.InspectUrlAsync(url, flatPlaylist: true);
 
-            var dialog = new PlaylistPickerDialog(meta, ViewModel.SelectedMode, ViewModel.SelectedPreset, ViewModel.SelectedContainer, ViewModel.OutputDirectory, ViewModel.FilenameTemplate)
+            var dialog = new PlaylistPickerDialog(
+                meta,
+                ViewModel.SelectedMode,
+                ViewModel.SelectedPreset,
+                ViewModel.SelectedContainer,
+                ViewModel.OutputDirectory,
+                ViewModel.FilenameTemplate,
+                ViewModel.SubtitlesEnabled,
+                ViewModel.EmbedSubtitles,
+                ViewModel.SubtitleLanguages)
             {
                 XamlRoot = XamlRoot
             };

@@ -3,6 +3,7 @@ using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using System.Runtime.InteropServices;
 using WinRT.Interop;
 using YtDlpStudio.App.Services;
 using YtDlpStudio.App.Views;
@@ -88,26 +89,58 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>
-    /// Used for a --minimized launch: Activate() must still run first (that's what fully realizes
-    /// the window's visual tree and the tray icon's click handling), this just hides the window
-    /// right back away afterwards instead of skipping activation.
+    /// Used for a --minimized launch and for "close to tray": the window is minimized rather than
+    /// truly AppWindow.Hide()'d. A real Hide()/Show() round-trip tears down and recreates the
+    /// window's compositor surface — with MicaBackdrop that recreation is what made restoring take
+    /// several seconds. A minimized window keeps its swapchain/backdrop alive, so un-minimizing is a
+    /// normal, near-instant OS operation. The tool-window style keeps it out of the taskbar and
+    /// Alt+Tab while minimized, so it still reads as "gone" to the tray icon.
     /// </summary>
-    public void HideToTray() => AppWindow.Hide();
+    public void HideToTray()
+    {
+        SetToolWindowStyle(isToolWindow: true);
+        AppWindow.IsShownInSwitchers = false;
+        (AppWindow.Presenter as OverlappedPresenter)?.Minimize();
+    }
 
     private void OnAppWindowClosing(AppWindow sender, AppWindowClosingEventArgs args)
     {
         if (!_isExiting && _settingsRepo.Load().MinimizeToTray)
         {
             args.Cancel = true;
-            AppWindow.Hide();
+            HideToTray();
         }
     }
 
     private void RestoreFromTray()
     {
-        AppWindow.Show();
+        // Restore the taskbar/Alt+Tab presence before un-minimizing, so the window reappears there
+        // correctly instead of flashing in as a "tool window".
+        SetToolWindowStyle(isToolWindow: false);
+        AppWindow.IsShownInSwitchers = true;
+        (AppWindow.Presenter as OverlappedPresenter)?.Restore();
         Activate();
     }
+
+    private void SetToolWindowStyle(bool isToolWindow)
+    {
+        var hwnd = WindowNative.GetWindowHandle(this);
+        var exStyle = GetWindowLongPtrW(hwnd, GWL_EXSTYLE).ToInt64();
+        exStyle = isToolWindow
+            ? (exStyle & ~WS_EX_APPWINDOW) | WS_EX_TOOLWINDOW
+            : (exStyle & ~WS_EX_TOOLWINDOW) | WS_EX_APPWINDOW;
+        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, (nint)exStyle);
+    }
+
+    private const int GWL_EXSTYLE = -20;
+    private const long WS_EX_TOOLWINDOW = 0x00000080;
+    private const long WS_EX_APPWINDOW = 0x00040000;
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW", SetLastError = true)]
+    private static extern nint GetWindowLongPtrW(nint hWnd, int nIndex);
+
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW", SetLastError = true)]
+    private static extern nint SetWindowLongPtrW(nint hWnd, int nIndex, nint dwNewLong);
 
     private void OnClipboardUrlDetected(object? sender, string url)
     {

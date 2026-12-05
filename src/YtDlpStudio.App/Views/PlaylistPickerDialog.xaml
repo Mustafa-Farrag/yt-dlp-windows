@@ -25,6 +25,17 @@
 
         <ToggleSwitch Header="Create playlist subfolder" IsOn="{x:Bind ViewModel.CreateSubfolder, Mode=TwoWay}" />
 
+        <Expander
+            Header="Subtitles"
+            HorizontalAlignment="Stretch"
+            HorizontalContentAlignment="Stretch">
+            <StackPanel Spacing="12">
+                <ToggleSwitch Header="Download subtitles" IsOn="{x:Bind ViewModel.SubtitlesEnabled, Mode=TwoWay}" />
+                <CheckBox Content="Embed subtitles into video" IsChecked="{x:Bind ViewModel.EmbedSubtitles, Mode=TwoWay}" IsEnabled="{x:Bind ViewModel.SubtitlesEnabled, Mode=OneWay}" />
+                <TextBox Header="Languages (comma-separated, e.g. en,es)" Text="{x:Bind ViewModel.SubtitleLanguages, Mode=TwoWay}" IsEnabled="{x:Bind ViewModel.SubtitlesEnabled, Mode=OneWay}" />
+            </StackPanel>
+        </Expander>
+
         <ListView ItemsSource="{x:Bind ViewModel.Entries}" MaxHeight="300" SelectionMode="None">
             <ListView.ItemTemplate>
                 <DataTemplate x:DataType="vm:SelectablePlaylistEntry">

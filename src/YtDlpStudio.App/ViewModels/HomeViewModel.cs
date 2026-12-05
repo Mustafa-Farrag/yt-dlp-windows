@@ -13,6 +13,11 @@ public partial class HomeViewModel : ObservableObject
     private readonly DownloadQueueManager _queueManager;
     private readonly ISettingsRepository _settingsRepo;
 
+    // The URL actually behind CurrentMedia (set by InspectSingleVideoAsync). AddToQueue compares
+    // this against the live UrlInput so it can never enqueue CurrentMedia's title/channel/thumbnail
+    // under a URL the user has since changed.
+    private string? _inspectedUrl;
+
     [ObservableProperty]
     private string _urlInput = string.Empty;
 
@@ -239,6 +244,7 @@ public partial class HomeViewModel : ObservableObject
         {
             var meta = await _ytDlpService.InspectUrlAsync(url, flatPlaylist: false);
             CurrentMedia = meta;
+            _inspectedUrl = url.Trim();
 
             VideoStreams.Clear();
             foreach (var v in meta.VideoStreams) VideoStreams.Add(v);
@@ -263,19 +269,59 @@ public partial class HomeViewModel : ObservableObject
     [RelayCommand]
     private void AddToQueue()
     {
-        var url = CurrentMedia?.WebpageUrl ?? UrlInput.Trim();
-        if (YouTubeUrlClassifier.Classify(url) == UrlKind.Invalid)
+        var typedUrl = UrlInput.Trim();
+        var kind = YouTubeUrlClassifier.Classify(typedUrl);
+
+        if (kind == UrlKind.Playlist)
         {
-            StatusError = "Please enter a valid YouTube URL first.";
+            // A bare playlist URL has no single video to enqueue; silently downloading the whole
+            // playlist as one "item" (yt-dlp's default behavior for a playlist URL) ignores per-video
+            // titles/progress entirely. Route it through the dedicated playlist picker instead.
+            StatusError = "This is a playlist URL. Click Inspect to choose which videos to queue.";
             return;
+        }
+
+        // Only trust CurrentMedia's title/channel/thumbnail if the box still holds the URL that
+        // produced it (ignoring a list/index query difference from the video-in-playlist flow).
+        // Otherwise the user edited the URL after inspecting and the old metadata is stale.
+        bool matchesInspected = CurrentMedia is not null && _inspectedUrl is not null &&
+            string.Equals(
+                YouTubeUrlClassifier.StripPlaylistFromVideoUrl(typedUrl),
+                YouTubeUrlClassifier.StripPlaylistFromVideoUrl(_inspectedUrl),
+                StringComparison.OrdinalIgnoreCase);
+
+        string url;
+        string title;
+        string? channel;
+        string? thumbnailUrl;
+
+        if (matchesInspected)
+        {
+            url = CurrentMedia!.WebpageUrl;
+            title = CurrentMedia.Title;
+            channel = CurrentMedia.Channel;
+            thumbnailUrl = CurrentMedia.ThumbnailUrl;
+        }
+        else
+        {
+            if (kind == UrlKind.Invalid)
+            {
+                StatusError = "Please enter a valid YouTube URL first.";
+                return;
+            }
+
+            url = kind == UrlKind.VideoInPlaylist ? YouTubeUrlClassifier.StripPlaylistFromVideoUrl(typedUrl) : typedUrl;
+            title = url;
+            channel = null;
+            thumbnailUrl = null;
         }
 
         var item = new DownloadItem
         {
             Url = url,
-            Title = CurrentMedia?.Title ?? url,
-            Channel = CurrentMedia?.Channel,
-            ThumbnailUrl = CurrentMedia?.ThumbnailUrl,
+            Title = title,
+            Channel = channel,
+            ThumbnailUrl = thumbnailUrl,
             Mode = SelectedMode,
             Preset = SelectedPreset,
             Container = SelectedContainer,
