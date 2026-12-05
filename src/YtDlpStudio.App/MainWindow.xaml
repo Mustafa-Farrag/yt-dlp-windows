@@ -24,11 +24,12 @@
             x:Name="TrayIcon"
             ToolTipText="YtDlpStudio"
             IconSource="Assets/AppIcon.ico"
-            LeftClickCommand="{x:Bind ShowWindowCommand}">
+            LeftClickCommand="{x:Bind ShowWindowCommand}"
+            DoubleClickCommand="{x:Bind ShowWindowCommand}">
             <tb:TaskbarIcon.ContextFlyout>
                 <MenuFlyout>
-                    <MenuFlyoutItem Text="Open YtDlpStudio" Click="TrayOpen_Click" />
-                    <MenuFlyoutItem Text="Pause All Downloads" Click="TrayPauseAll_Click" />
+                    <MenuFlyoutItem Text="Open YtDlpStudio" Command="{x:Bind ShowWindowCommand}" />
+                    <MenuFlyoutItem Text="Pause All Downloads" Command="{x:Bind PauseAllCommand}" />
                     <MenuFlyoutSeparator />
                     <MenuFlyoutItem Text="Exit" Command="{x:Bind ExitCommand}" />
                 </MenuFlyout>

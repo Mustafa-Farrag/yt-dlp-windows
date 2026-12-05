@@ -3,7 +3,6 @@ using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
-using System.Runtime.InteropServices;
 using WinRT.Interop;
 using YtDlpStudio.App.Services;
 using YtDlpStudio.App.Views;
@@ -24,6 +23,7 @@ public sealed partial class MainWindow : Window
     private bool _isExiting;
 
     public IRelayCommand ShowWindowCommand { get; }
+    public IRelayCommand PauseAllCommand { get; }
     public IRelayCommand ExitCommand { get; }
 
     public MainWindow(
@@ -40,6 +40,7 @@ public sealed partial class MainWindow : Window
         _notificationService = notificationService;
 
         ShowWindowCommand = new RelayCommand(RestoreFromTray);
+        PauseAllCommand = new RelayCommand(_queueManager.PauseAll);
         ExitCommand = new RelayCommand(ExitApplication);
 
         InitializeComponent();
@@ -89,19 +90,13 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>
-    /// Used for a --minimized launch and for "close to tray": the window is minimized rather than
-    /// truly AppWindow.Hide()'d. A real Hide()/Show() round-trip tears down and recreates the
-    /// window's compositor surface — with MicaBackdrop that recreation is what made restoring take
-    /// several seconds. A minimized window keeps its swapchain/backdrop alive, so un-minimizing is a
-    /// normal, near-instant OS operation. The tool-window style keeps it out of the taskbar and
-    /// Alt+Tab while minimized, so it still reads as "gone" to the tray icon.
+    /// Reverted to a plain AppWindow.Hide() after a minimize+tool-window-style attempt made restore
+    /// SLOWER (missing SetWindowPos(SWP_FRAMECHANGED) after the style change likely deferred that
+    /// work to happen at Restore() time, stacking on top of whatever Hide/Show already costs).
+    /// Back to the known-5-10s baseline while this is investigated with real timing data instead of
+    /// another guess — see RestoreFromTray's Stopwatch logging.
     /// </summary>
-    public void HideToTray()
-    {
-        SetToolWindowStyle(isToolWindow: true);
-        AppWindow.IsShownInSwitchers = false;
-        (AppWindow.Presenter as OverlappedPresenter)?.Minimize();
-    }
+    public void HideToTray() => AppWindow.Hide();
 
     private void OnAppWindowClosing(AppWindow sender, AppWindowClosingEventArgs args)
     {
@@ -114,33 +109,9 @@ public sealed partial class MainWindow : Window
 
     private void RestoreFromTray()
     {
-        // Restore the taskbar/Alt+Tab presence before un-minimizing, so the window reappears there
-        // correctly instead of flashing in as a "tool window".
-        SetToolWindowStyle(isToolWindow: false);
-        AppWindow.IsShownInSwitchers = true;
-        (AppWindow.Presenter as OverlappedPresenter)?.Restore();
+        AppWindow.Show();
         Activate();
     }
-
-    private void SetToolWindowStyle(bool isToolWindow)
-    {
-        var hwnd = WindowNative.GetWindowHandle(this);
-        var exStyle = GetWindowLongPtrW(hwnd, GWL_EXSTYLE).ToInt64();
-        exStyle = isToolWindow
-            ? (exStyle & ~WS_EX_APPWINDOW) | WS_EX_TOOLWINDOW
-            : (exStyle & ~WS_EX_TOOLWINDOW) | WS_EX_APPWINDOW;
-        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, (nint)exStyle);
-    }
-
-    private const int GWL_EXSTYLE = -20;
-    private const long WS_EX_TOOLWINDOW = 0x00000080;
-    private const long WS_EX_APPWINDOW = 0x00040000;
-
-    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW", SetLastError = true)]
-    private static extern nint GetWindowLongPtrW(nint hWnd, int nIndex);
-
-    [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW", SetLastError = true)]
-    private static extern nint SetWindowLongPtrW(nint hWnd, int nIndex, nint dwNewLong);
 
     private void OnClipboardUrlDetected(object? sender, string url)
     {
@@ -185,10 +156,6 @@ public sealed partial class MainWindow : Window
             }
         }
     }
-
-    private void TrayOpen_Click(object sender, RoutedEventArgs e) => RestoreFromTray();
-
-    private void TrayPauseAll_Click(object sender, RoutedEventArgs e) => _queueManager.PauseAll();
 
     private void ExitApplication()
     {
